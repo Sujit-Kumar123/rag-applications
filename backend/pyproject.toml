@@ -1,0 +1,33 @@
+[project]
+name = "grounded-rag"
+version = "1.0.0"
+description = "Production-grade RAG with hallucination detection and prevention"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["UP046", "S101", "B008", "RUF001", "RUF002", "RUF003", "S608", "B904", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = [
+    "live_llm: tests that call a real LLM provider (require API credentials; skipped otherwise)",
+    "integration: tests that need PostgreSQL + Redis",
+]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]

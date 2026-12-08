@@ -1,0 +1,4 @@
+# Optional third-party evaluation frameworks (adapters import them lazily).
+ragas>=0.2
+deepeval>=2.0
+datasets>=3.0

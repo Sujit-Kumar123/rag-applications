@@ -1,0 +1,22 @@
+[
+  {"claim": "Full-time employees receive 20 days of paid annual leave per year.", "evidence": "Full-time employees are entitled to 20 days of paid annual leave per year. Unused leave of up to 5 days may be carried over.", "label": "supported"},
+  {"claim": "Full-time employees receive 25 days of paid annual leave per year.", "evidence": "Full-time employees are entitled to 20 days of paid annual leave per year. Unused leave of up to 5 days may be carried over.", "label": "contradicted"},
+  {"claim": "Part-time employees receive 20 days of paid annual leave.", "evidence": "Full-time employees are entitled to 20 days of paid annual leave per year.", "label": "unsupported"},
+  {"claim": "Up to 5 days of unused leave can be carried over.", "evidence": "Unused leave of up to 5 days may be carried over to the next year.", "label": "supported"},
+  {"claim": "All unused leave can be carried over indefinitely.", "evidence": "Unused leave of up to 5 days may be carried over to the next year.", "label": "contradicted"},
+  {"claim": "Employees may work remotely up to 3 days per week.", "evidence": "Employees may work remotely up to 3 days per week with manager approval.", "label": "supported"},
+  {"claim": "Remote work requires approval from HR.", "evidence": "Employees may work remotely up to 3 days per week with manager approval.", "label": "unsupported"},
+  {"claim": "The company pays a home office stipend.", "evidence": "A home office stipend of 300 EUR is paid once per year.", "label": "supported"},
+  {"claim": "The home office stipend is 500 EUR per year.", "evidence": "A home office stipend of 300 EUR is paid once per year.", "label": "contradicted"},
+  {"claim": "The company was founded in 1998.", "evidence": "A home office stipend of 300 EUR is paid once per year. Employees may work remotely up to 3 days per week.", "label": "unsupported"},
+  {"claim": "Security incidents must be reported within 24 hours.", "evidence": "All suspected security incidents must be reported to the security team within 24 hours of discovery.", "label": "supported"},
+  {"claim": "Security incidents must be reported within 72 hours.", "evidence": "All suspected security incidents must be reported to the security team within 24 hours of discovery.", "label": "contradicted"},
+  {"claim": "Passwords must be rotated every 90 days.", "evidence": "Passwords must be at least 14 characters long and must not be reused.", "label": "unsupported"},
+  {"claim": "Passwords must be at least 14 characters long.", "evidence": "Passwords must be at least 14 characters long and must not be reused.", "label": "supported"},
+  {"claim": "Expense reports must be submitted within 30 days and include receipts.", "evidence": "Expense reports must be submitted within 30 days of the expense.", "label": "partially_supported"},
+  {"claim": "Meals are reimbursed up to 25 EUR per day.", "evidence": "Meal expenses are reimbursed up to a maximum of 25 EUR per day while travelling.", "label": "supported"},
+  {"claim": "Alcohol is reimbursable as a meal expense.", "evidence": "Meal expenses are reimbursed up to a maximum of 25 EUR per day while travelling. Alcoholic beverages are not reimbursable.", "label": "contradicted"},
+  {"claim": "Business class flights are allowed for flights over 6 hours.", "evidence": "Economy class must be booked for all flights.", "label": "contradicted"},
+  {"claim": "The travel policy was approved by the board.", "evidence": "Economy class must be booked for all flights. Hotels must be booked through the travel portal.", "label": "unsupported"},
+  {"claim": "Hotels must be booked through the travel portal.", "evidence": "Economy class must be booked for all flights. Hotels must be booked through the travel portal.", "label": "supported"}
+]

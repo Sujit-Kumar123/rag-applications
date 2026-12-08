@@ -1,0 +1,215 @@
+# Kubernetes manifests for Grounded RAG.
+# Prerequisites: managed PostgreSQL with pgvector, managed Redis, an ingress controller,
+# and a ReadWriteMany volume (or swap LocalFileStorage for object storage).
+# Secrets: create `grounded-rag-secrets` from your secret manager (see secret-example below).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grounded-rag
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grounded-rag-config
+  namespace: grounded-rag
+data:
+  ENVIRONMENT: production
+  LOG_JSON: "true"
+  CORS_ORIGINS: https://rag.example.com
+  UPLOAD_DIR: /data/uploads
+  MODEL_CACHE_DIR: /data/models
+  LLM_PROVIDER: anthropic
+  LLM_MODEL: claude-opus-5-5
+  EMBEDDING_PROVIDER: huggingface
+  EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+  EMBEDDING_DIM: "384"
+  RERANKER_PROVIDER: cross_encoder
+  RERANKER_MODEL: BAAI/bge-reranker-base
+  CELERY_TASK_ALWAYS_EAGER: "false"
+---
+# secret-example (do not commit real values):
+# kubectl -n grounded-rag create secret generic grounded-rag-secrets \
+#   --from-literal=JWT_SECRET=... --from-literal=ANTHROPIC_API_KEY=... \
+#   --from-literal=DATABASE_URL=postgresql+asyncpg://... --from-literal=SYNC_DATABASE_URL=postgresql+psycopg://... \
+#   --from-literal=REDIS_URL=redis://... --from-literal=CELERY_BROKER_URL=redis://... \
+#   --from-literal=CELERY_RESULT_BACKEND=redis://...
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grounded-rag-data
+  namespace: grounded-rag
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: grounded-rag-migrate
+  namespace: grounded-rag
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/your-org/grounded-rag-backend:1.0.0
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef: { name: grounded-rag-config }
+            - secretRef: { name: grounded-rag-secrets }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grounded-rag-api
+  namespace: grounded-rag
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grounded-rag-api }
+  template:
+    metadata:
+      labels: { app: grounded-rag-api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: api
+          image: ghcr.io/your-org/grounded-rag-backend:1.0.0
+          ports: [{ containerPort: 8000 }]
+          envFrom:
+            - configMapRef: { name: grounded-rag-config }
+            - secretRef: { name: grounded-rag-secrets }
+          resources:
+            requests: { cpu: "1", memory: 3Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: grounded-rag-data }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grounded-rag-worker
+  namespace: grounded-rag
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grounded-rag-worker }
+  template:
+    metadata:
+      labels: { app: grounded-rag-worker }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: worker
+          image: ghcr.io/your-org/grounded-rag-backend:1.0.0
+          command: ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "-Q", "ingestion,celery"]
+          envFrom:
+            - configMapRef: { name: grounded-rag-config }
+            - secretRef: { name: grounded-rag-secrets }
+          resources:
+            requests: { cpu: "1", memory: 3Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: grounded-rag-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grounded-rag-api
+  namespace: grounded-rag
+spec:
+  selector: { app: grounded-rag-api }
+  ports: [{ port: 80, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grounded-rag-frontend
+  namespace: grounded-rag
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grounded-rag-frontend }
+  template:
+    metadata:
+      labels: { app: grounded-rag-frontend }
+    spec:
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: frontend
+          image: ghcr.io/your-org/grounded-rag-frontend:1.0.0
+          ports: [{ containerPort: 3000 }]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /, port: 3000 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grounded-rag-frontend
+  namespace: grounded-rag
+spec:
+  selector: { app: grounded-rag-frontend }
+  ports: [{ port: 80, targetPort: 3000 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: grounded-rag-api
+  namespace: grounded-rag
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: grounded-rag-api }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grounded-rag
+  namespace: grounded-rag
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 55m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"   # SSE streaming
+spec:
+  tls:
+    - hosts: [rag.example.com]
+      secretName: grounded-rag-tls
+  rules:
+    - host: rag.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: grounded-rag-api, port: { number: 80 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: grounded-rag-frontend, port: { number: 80 } } }

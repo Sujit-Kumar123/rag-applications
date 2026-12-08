@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- grounded-rag project ----
+# The generic Python "lib/" rule above would hide the frontend's source library.
+!frontend/src/lib/
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+.env.local
+backend/data/
+backend/evaluation_data/results/
+
+# Secrets and local environments (keep the documented templates tracked)
+.env
+.env.*
+!.env.example
+.venv/
