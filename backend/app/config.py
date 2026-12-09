@@ -11,10 +11,10 @@ import json
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class LLMProviderName(StrEnum):
@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = False
     api_prefix: str = "/api/v1"
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -95,7 +95,9 @@ class Settings(BaseSettings):
     # ---- Uploads ----
     upload_dir: Path = Path("./data/uploads")
     max_upload_mb: int = 50
-    allowed_extensions: list[str] = Field(default_factory=lambda: [".pdf", ".docx", ".txt", ".csv", ".md", ".markdown"])
+    allowed_extensions: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [".pdf", ".docx", ".txt", ".csv", ".md", ".markdown"]
+    )
 
     # ---- OCR ----
     ocr_enabled: bool = True
@@ -202,7 +204,9 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", "allowed_extensions", mode="before")
     @classmethod
     def _split_csv(cls, v: Any) -> Any:
-        if isinstance(v, str) and not v.strip().startswith("["):
+        if isinstance(v, str):
+            if v.strip().startswith("["):
+                return json.loads(v)
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
 
