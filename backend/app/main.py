@@ -16,6 +16,7 @@ from app.api import health
 from app.api.v1 import admin, auth, chat, documents, evaluation, retrieval, verification
 from app.config import get_settings
 from app.database import dispose_engine
+from app.services.warmup import start_warmup
 from app.utils.errors import AppError
 from app.utils.logging import configure_logging, get_logger, request_id_ctx
 from app.utils.metrics import HTTP_LATENCY, HTTP_REQUESTS
@@ -32,7 +33,10 @@ log = get_logger("app")
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     log.info("startup", environment=settings.environment, llm=f"{settings.llm_provider}:{settings.llm_model}")
+    warmup_task = start_warmup()
     yield
+    if warmup_task is not None and not warmup_task.done():
+        warmup_task.cancel()
     await close_redis()
     await dispose_engine()
 

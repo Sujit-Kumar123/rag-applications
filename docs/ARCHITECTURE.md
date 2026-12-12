@@ -133,7 +133,7 @@ graph TD;
 | `query_analyzer` | Normalises the question and flags prompt-injection patterns, very short or ambiguous queries. Flags are logged and used to shape the response; the question is still answered only from sources. |
 | `query_rewriter` | Uses the LLM to produce a standalone query (resolving conversation history) plus `MULTI_QUERY_COUNT` variants. On a second pass, triggered by weak context, it broadens the query. If the LLM fails, it falls back to the original question. |
 | `retriever` | Hybrid search for every query variant: vector (pgvector) and BM25 (GIN candidates, then Okapi BM25 with workspace statistics and an exact-match bonus for technical tokens), fused with RRF. Scoped to the workspace, indexed documents, and any filters. |
-| `reranker` | Cross-encoder scores (sigmoid of the raw logits), keeping the top `RERANK_TOP_N`. Then contextual compression keeps only the sentences relevant to the question. |
+| `reranker` | Cross-encoder scores (sigmoid of the raw logits) for the first `RERANK_CANDIDATES` fused results, keeping the top `RERANK_TOP_N`. Then contextual compression keeps only the sentences relevant to the question. |
 | `context_validator` | Classifies the evidence as `sufficient`, `weak` or `none` using `MIN_RELEVANCE_SCORE`, `STRONG_RELEVANCE_SCORE` and `MIN_SUPPORTING_CHUNKS`. |
 | `answer_generator` | Produces a structured draft from the sources only, with sources as escaped, untrusted data. On regeneration it receives the verifier's feedback. On the first pass it also runs contradiction detection across sources in parallel. |
 | `claim_extractor` | Splits the answer into atomic, checkable claims and keeps the source markers each claim cites. |
@@ -210,12 +210,37 @@ Every table that holds tenant data has a `workspace_id` column. Every query goes
 `apply_scope` or an explicit workspace filter, so a request can never read across workspaces.
 This is enforced in the service layer and covered by tests.
 
+## LLM provider fallback
+
+`get_generator_llm()` and `get_verifier_llm()` return either the primary provider or, when `LLM_FALLBACKS` /
+`VERIFIER_FALLBACKS` is set, a `FallbackLLM` chain (`app/generation/fallback.py`):
+
+- **What triggers a fallback:** a `ProviderError` or `ProviderConfigurationError` (outage, timeout after retries,
+  invalid key, billing or quota errors) moves the call to the next provider. Usage and cost are recorded for the
+  provider that actually answered.
+- **Circuit breaker:** after `LLM_FALLBACK_FAILURE_THRESHOLD` consecutive failures, a provider is skipped for
+  `LLM_FALLBACK_COOLDOWN_SECONDS`, then one call probes it again. The state is shared per process, so the
+  generator and verifier chains agree on which provider is down. If every circuit is open, all providers are
+  still tried in order.
+- **Refusals** (`ProviderRefusalError`), including Azure content-filter blocks, are re-raised and never
+  routed around.
+- **Request-specific rejections** (`ProviderRequestRejectedError`, an HTTP 400 for one prompt) go to the next
+  provider but don't count toward the circuit breaker. Anthropic's "credit balance too low" error also
+  arrives as a 400; it is account-wide, so it is counted.
+- **Streaming** falls back only before the first token, so two providers' answers are never spliced together.
+- **Unbuildable providers:** a provider that can't be constructed (missing key) is left out of the chain with
+  an error log.
+
+Fallback models have different strengths. The verification layer checks every answer whichever model wrote it,
+but you should still evaluate each fallback model (see [EVALUATION.md](EVALUATION.md)) before relying on it.
+
 ## Caching
 
 - **Answer cache:** Redis key `rag:{workspace}:v{corpus_version}:{sha256(normalised question, last 6 history turns, filters, provider/model/embedding/reranker)}`, TTL `CACHE_TTL_SECONDS`.
   - Answers flagged for human review are not cached.
   - Any corpus change invalidates the cache implicitly, by bumping the version.
-- **Models:** embedding and reranker models load once per process. LLM clients are cached per (provider, model).
+- **Models:** embedding and reranker models load once per process, in the background at startup
+  (`PRELOAD_MODELS`). `/health/ready` reports `models: loading` (503) until they're in memory. LLM clients are cached per (provider, model).
 
 ## Observability
 

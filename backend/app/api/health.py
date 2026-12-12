@@ -7,6 +7,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 
 from app.database import get_engine
+from app.services import warmup
 from app.utils.redis_client import get_redis
 
 router = APIRouter(tags=["health"])
@@ -33,6 +34,8 @@ async def ready(response: Response) -> dict[str, Any]:
         checks["redis"] = "ok"
     except Exception as exc:
         checks["redis"] = f"error: {type(exc).__name__}"
+    if warmup.status != "disabled":
+        checks["models"] = warmup.status  # "loading" until the embedding + reranker models are in memory
     healthy = all(v.startswith("ok") for v in checks.values())
     response.status_code = 200 if healthy else 503
     return {"status": "ok" if healthy else "degraded", "checks": checks}

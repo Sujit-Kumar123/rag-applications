@@ -77,6 +77,11 @@ Calibrate them on your own data; see [docs/EVALUATION.md](docs/EVALUATION.md).
 
 To use a different model to verify than to generate (recommended), set `VERIFIER_PROVIDER` and `VERIFIER_MODEL`.
 
+**Provider fallback.** Set `LLM_FALLBACKS` (e.g. `azure_openai:gpt-4.1,gemini:gemini-2.5-flash`) and the app
+switches to the next provider when the primary fails: an outage, an invalid key, or exhausted credit or quota.
+After `LLM_FALLBACK_FAILURE_THRESHOLD` consecutive failures, a provider is skipped for
+`LLM_FALLBACK_COOLDOWN_SECONDS`, then probed again. Refusals are never routed to another provider.
+
 ## Tests
 
 ```bash

@@ -9,7 +9,12 @@ import openai
 
 from app.config import Settings
 from app.generation.llm_base import LLMMessage, LLMProvider, LLMResult
-from app.utils.errors import ProviderConfigurationError, ProviderError
+from app.utils.errors import (
+    ProviderConfigurationError,
+    ProviderError,
+    ProviderRefusalError,
+    ProviderRequestRejectedError,
+)
 from app.utils.metrics import LLM_ERRORS
 
 
@@ -58,13 +63,21 @@ class OpenAIProvider(LLMProvider):
         except openai.AuthenticationError as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
             raise ProviderConfigurationError(f"{self.name} credentials invalid") from exc
+        except openai.BadRequestError as exc:
+            LLM_ERRORS.labels(self.name, self.model).inc()
+            if exc.code == "content_filter":
+                # Azure content management blocked the prompt: a safety decision, not routed around.
+                raise ProviderRefusalError(f"{self.name} content filter blocked the request") from exc
+            raise ProviderRequestRejectedError(f"{self.name} rejected the request: {exc}") from exc
         except openai.APIError as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
             raise ProviderError(f"{self.name} API error: {exc}") from exc
         choice = resp.choices[0]
         if getattr(choice.message, "refusal", None):
-            raise ProviderError(f"Model declined the request: {choice.message.refusal}")
+            raise ProviderRefusalError(f"Model declined the request: {choice.message.refusal}")
         finish = choice.finish_reason
+        if finish == "content_filter":
+            raise ProviderRefusalError(f"{self.name} content filter blocked the response")
         return LLMResult(
             text=choice.message.content or "",
             provider=self.name,

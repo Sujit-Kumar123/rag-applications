@@ -33,7 +33,13 @@ def cache_key(
             "q": " ".join(question.lower().split()),
             "h": history[-6:],
             "f": filters.model_dump(mode="json") if filters else None,
-            "m": [settings.llm_provider, settings.llm_model, settings.embedding_model, settings.reranker_model],
+            "m": [
+                settings.llm_provider,
+                settings.llm_model,
+                settings.llm_fallbacks,
+                settings.embedding_model,
+                settings.reranker_model,
+            ],
         },
         sort_keys=True,
     )

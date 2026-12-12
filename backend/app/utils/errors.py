@@ -59,6 +59,19 @@ class ProviderError(AppError):
     code = "provider_error"
 
 
+class ProviderRefusalError(ProviderError):
+    """The model declined the request. Not an outage: fallback providers are not tried."""
+
+    code = "provider_refusal"
+
+
+class ProviderRequestRejectedError(ProviderError):
+    """The provider rejected this particular request (HTTP 400-class), not the account.
+    Fallback providers are tried, but the provider is not marked as down."""
+
+    code = "provider_request_rejected"
+
+
 class ProviderConfigurationError(AppError):
     status_code = 500
     code = "provider_misconfigured"

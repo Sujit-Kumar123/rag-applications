@@ -37,6 +37,7 @@ os.environ.update(
         "LOG_LEVEL": "WARNING",
         "CACHE_ENABLED": "true",
         "CHUNK_SIZE": "600",
+        "PRELOAD_MODELS": "false",
         "CHUNK_OVERLAP": "80",
     }
 )
@@ -155,3 +156,4 @@ def _block_real_llm_calls(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(factory, "create_llm", _refuse)
     factory._cached.cache_clear()
+    factory._chain.cache_clear()

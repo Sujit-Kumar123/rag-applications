@@ -9,7 +9,7 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait
 
 from app.config import Settings
 from app.generation.llm_base import LLMMessage, LLMProvider, LLMResult
-from app.utils.errors import ProviderConfigurationError, ProviderError
+from app.utils.errors import ProviderConfigurationError, ProviderError, ProviderRequestRejectedError
 from app.utils.metrics import LLM_ERRORS
 
 
@@ -74,6 +74,9 @@ class GeminiProvider(LLMProvider):
                     )
         except Exception as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
+            code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            if code == 400:
+                raise ProviderRequestRejectedError(f"Gemini rejected the request: {exc}") from exc
             raise ProviderError(f"Gemini API error: {exc}") from exc
         usage = getattr(resp, "usage_metadata", None)
         finish = None

@@ -41,6 +41,16 @@ class LLMResult:
     stop_reason: str | None = None
 
 
+def model_price(model: str) -> dict[str, float] | None:
+    """Price per 1M tokens: exact match, else the longest configured prefix
+    (providers report dated ids such as ``gpt-4.1-2025-04-14``)."""
+    table = get_settings().model_pricing
+    if model in table:
+        return table[model]
+    prefixes = [k for k in table if model.startswith(k)]
+    return table[max(prefixes, key=len)] if prefixes else None
+
+
 @dataclass
 class UsageTracker:
     """Accumulates token usage / cost / latency for one request (via contextvar)."""
@@ -57,7 +67,7 @@ class UsageTracker:
         self.input_tokens += result.input_tokens
         self.output_tokens += result.output_tokens
         self.llm_latency_ms += result.latency_ms
-        pricing = get_settings().model_pricing.get(result.model)
+        pricing = model_price(result.model)
         if pricing:
             self.cost_usd += (
                 result.input_tokens * pricing.get("input", 0) + result.output_tokens * pricing.get("output", 0)

@@ -9,7 +9,12 @@ import anthropic
 
 from app.config import Settings
 from app.generation.llm_base import LLMMessage, LLMProvider, LLMResult
-from app.utils.errors import ProviderConfigurationError, ProviderError
+from app.utils.errors import (
+    ProviderConfigurationError,
+    ProviderError,
+    ProviderRefusalError,
+    ProviderRequestRejectedError,
+)
 from app.utils.logging import get_logger
 from app.utils.metrics import LLM_ERRORS
 
@@ -75,7 +80,10 @@ class AnthropicProvider(LLMProvider):
                 response = await self.client.messages.create(**params)
         except anthropic.BadRequestError as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
-            raise ProviderError(f"Anthropic rejected the request: {exc.message}") from exc
+            if "credit balance" in str(exc.message).lower():
+                # Billing arrives as a 400 but is account-wide: count it toward the circuit breaker.
+                raise ProviderError(f"Anthropic rejected the request: {exc.message}") from exc
+            raise ProviderRequestRejectedError(f"Anthropic rejected the request: {exc.message}") from exc
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
             raise ProviderConfigurationError(f"Anthropic credentials invalid: {exc.message}") from exc
@@ -91,7 +99,7 @@ class AnthropicProvider(LLMProvider):
 
         if response.stop_reason == "refusal":
             category = getattr(getattr(response, "stop_details", None), "category", None)
-            raise ProviderError(f"Model declined the request (refusal category: {category})")
+            raise ProviderRefusalError(f"Model declined the request (refusal category: {category})")
         text = "".join(b.text for b in response.content if b.type == "text")
         return LLMResult(
             text=text,
@@ -112,7 +120,7 @@ class AnthropicProvider(LLMProvider):
                     yield text
                 final = await stream.get_final_message()
                 if final.stop_reason == "refusal":
-                    raise ProviderError("Model declined the request")
+                    raise ProviderRefusalError("Model declined the request")
         except anthropic.APIError as exc:
             LLM_ERRORS.labels(self.name, self.model).inc()
             raise ProviderError(f"Anthropic streaming error: {exc}") from exc

@@ -110,7 +110,7 @@ async def reranker(state: RAGState, config: RunnableConfig) -> dict[str, Any]:
     settings = get_settings()
     await deps.emit("reranking", "Reranking and compressing evidence")
     query = state.get("standalone_question") or state["question"]
-    candidates = state.get("retrieved", [])[: settings.vector_top_k + settings.keyword_top_k]
+    candidates = state.get("retrieved", [])[: settings.rerank_candidates]
     with _timed(state, "rerank"):
         ranked = await deps.reranker.rerank(query, candidates, settings.rerank_top_n)
     return {"context": ranked}

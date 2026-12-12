@@ -132,6 +132,15 @@ class Settings(BaseSettings):
     # Independent verifier: may be a different provider/model from the generator.
     verifier_provider: LLMProviderName | None = None
     verifier_model: str | None = None
+    # Provider fallback chain, tried in order when the primary fails (outage, auth, quota/billing).
+    # Entries are "provider:model", e.g. "azure_openai:gpt-4.1,gemini:gemini-2.5-flash".
+    # Refusals are never routed to a fallback. Empty = no fallback.
+    llm_fallbacks: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Verifier chain; None = same as llm_fallbacks.
+    verifier_fallbacks: Annotated[list[str] | None, NoDecode] = None
+    # A provider that fails this many calls in a row is skipped for the cooldown period.
+    llm_fallback_failure_threshold: int = Field(default=2, ge=1)
+    llm_fallback_cooldown_seconds: float = Field(default=300.0, ge=0)
     llm_timeout_seconds: float = 120.0
     llm_max_retries: int = 2
     llm_max_output_tokens: int = 8000
@@ -161,10 +170,17 @@ class Settings(BaseSettings):
         }
     )
 
+    # Load embedding + reranker models at startup (readiness waits for them).
+    preload_models: bool = True
+
     # ---- Retrieval ----
     vector_top_k: int = 30
     keyword_top_k: int = 30
     rrf_k: int = 60
+    # How many fused candidates the cross-encoder scores. Rerank cost is linear in
+    # this (CPU: roughly 0.1-0.35 s per candidate). RRF order is already good, so
+    # scoring the head of the list loses little recall.
+    rerank_candidates: int = Field(default=20, ge=1)
     rerank_top_n: int = 8
     distance_metric: DistanceMetric = DistanceMetric.COSINE
     multi_query_count: int = 3
@@ -201,7 +217,7 @@ class Settings(BaseSettings):
     otel_enabled: bool = False
     otel_service_name: str = "grounded-rag-api"
 
-    @field_validator("cors_origins", "allowed_extensions", mode="before")
+    @field_validator("cors_origins", "allowed_extensions", "llm_fallbacks", "verifier_fallbacks", mode="before")
     @classmethod
     def _split_csv(cls, v: Any) -> Any:
         if isinstance(v, str):
@@ -236,6 +252,20 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @field_validator("llm_fallbacks", "verifier_fallbacks", mode="after")
+    @classmethod
+    def _check_fallbacks(cls, v: list[str] | None) -> list[str] | None:
+        for entry in v or []:
+            provider, sep, model = entry.partition(":")
+            if not sep or not model.strip():
+                raise ValueError(f"Fallback entry {entry!r} must be 'provider:model'")
+            LLMProviderName(provider.strip())  # raises on unknown provider
+        return v
+
+    @property
+    def effective_verifier_fallbacks(self) -> list[str]:
+        return self.llm_fallbacks if self.verifier_fallbacks is None else self.verifier_fallbacks
 
     @property
     def effective_verifier_provider(self) -> LLMProviderName:
